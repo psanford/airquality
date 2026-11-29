@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Air Quality</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7;
+    --surface: #fcfcfb;
+    --ink: #0b0b0b;
+    --ink-2: #52514e;
+    --muted: #898781;
+    --grid: #e1e0d9;
+    --axis: #c3c2b7;
+    --border: rgba(11,11,11,0.10);
+    --s1: #2a78d6;
+    --s2: #eb6834;
+    --s3: #1baf7a;
+    --s4: #eda100;
+    --s5: #e87ba4;
+    --s6: #008300;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --page: #0d0d0d;
+      --surface: #1a1a19;
+      --ink: #f0efec;
+      --ink-2: #c3c2b7;
+      --grid: #2c2c2a;
+      --axis: #383835;
+      --border: rgba(255,255,255,0.10);
+      --s1: #3987e5;
+      --s2: #d95926;
+      --s3: #199e70;
+      --s4: #c98500;
+      --s5: #d55181;
+      --s6: #008300;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 1000px; margin: 0 auto; padding: 16px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 16px; }
+  h1 { font-size: 20px; margin: 0; }
+  #updated { color: var(--muted); flex: 1; }
+  .ranges { display: flex; gap: 4px; }
+  .ranges button {
+    font: inherit; color: var(--ink-2); background: transparent;
+    border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer;
+  }
+  .ranges button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tile, .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; }
+  .tile .label { color: var(--ink-2); font-size: 13px; }
+  .tile .value { font-size: 32px; font-weight: 600; }
+  .tile .unit { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 4px; }
+  .tile .sub { color: var(--ink-2); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  .swatch { width: 10px; height: 10px; border-radius: 50%; display: inline-block; box-shadow: 0 0 0 1px var(--border); }
+  .card { margin-bottom: 16px; position: relative; }
+  .card h2 { font-size: 15px; margin: 0 0 2px; }
+  .card .desc { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--ink-2); font-size: 12px; margin-bottom: 4px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { width: 12px; height: 2px; border-radius: 1px; display: inline-block; }
+  svg { display: block; width: 100%; overflow: visible; }
+  svg text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .tooltip {
+    position: absolute; pointer-events: none; display: none; z-index: 2;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.12); padding: 6px 10px; font-size: 12px; white-space: nowrap;
+  }
+  .tooltip .t { color: var(--muted); margin-bottom: 2px; }
+  .tooltip .row { display: flex; align-items: center; gap: 6px; }
+  .tooltip .row b { margin-left: auto; padding-left: 12px; font-variant-numeric: tabular-nums; }
+  .empty { color: var(--muted); padding: 40px 0; text-align: center; }
+  details { margin-bottom: 16px; }
+  summary { cursor: pointer; color: var(--ink-2); }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; margin-top: 8px; }
+  th, td { text-align: right; padding: 3px 8px; border-bottom: 1px solid var(--grid); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--ink-2); font-weight: 600; }
+  .tablewrap { overflow-x: auto; }
+  footer { color: var(--muted); font-size: 12px; }
+  footer a { color: var(--ink-2); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Air quality</h1>
+    <span id="updated">Waiting for sensor…</span>
+    <div class="ranges" role="group" aria-label="Time range">
+      <button data-range="1h">1h</button>
+      <button data-range="6h">6h</button>
+      <button data-range="24h">24h</button>
+    </div>
+  </header>
+
+  <section class="tiles">
+    <div class="tile">
+      <div class="label">US AQI (PM2.5, 10 min avg)</div>
+      <div class="value" id="aqi">–</div>
+      <div class="sub"><span class="swatch" id="aqi-swatch"></span><span id="aqi-cat"></span></div>
+    </div>
+    <div class="tile">
+      <div class="label">PM2.5</div>
+      <div class="value"><span id="pm25">–</span><span class="unit">µg/m³</span></div>
+    </div>
+    <div class="tile">
+      <div class="label">PM10</div>
+      <div class="value"><span id="pm10">–</span><span class="unit">µg/m³</span></div>
+    </div>
+    <div class="tile">
+      <div class="label">PM1.0</div>
+      <div class="value"><span id="pm1">–</span><span class="unit">µg/m³</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Particulate matter concentration</h2>
+    <div class="desc">µg/m³, atmospheric environment, 1 minute averages</div>
+    <div class="legend" id="pm-legend"></div>
+    <div id="pm-chart"></div>
+    <div class="tooltip"></div>
+  </section>
+
+  <section class="card">
+    <h2>Particle counts</h2>
+    <div class="desc">Particles larger than size per 0.1 L of air, log scale</div>
+    <div class="legend" id="count-legend"></div>
+    <div id="count-chart"></div>
+    <div class="tooltip"></div>
+  </section>
+
+  <details>
+    <summary>Data table</summary>
+    <div class="tablewrap"><table id="table"></table></div>
+  </details>
+
+  <footer>Prometheus metrics at <a href="metrics">/metrics</a></footer>
+</main>
+
+<script>
+const PM_SERIES = [
+  { key: "pm1_0", label: "PM1.0", color: "--s1" },
+  { key: "pm2_5", label: "PM2.5", color: "--s2" },
+  { key: "pm10", label: "PM10", color: "--s3" },
+];
+const COUNT_SERIES = [
+  { key: "c0_3", label: ">0.3µm", color: "--s1" },
+  { key: "c0_5", label: ">0.5µm", color: "--s2" },
+  { key: "c1_0", label: ">1.0µm", color: "--s3" },
+  { key: "c2_5", label: ">2.5µm", color: "--s4" },
+  { key: "c5_0", label: ">5.0µm", color: "--s5" },
+  { key: "c10", label: ">10µm", color: "--s6" },
+];
+
+// EPA PM2.5 AQI breakpoints (2024 revision).
+const AQI_BREAKPOINTS = [
+  { cLo: 0.0, cHi: 9.0, iLo: 0, iHi: 50, cat: "Good", color: "#00e400" },
+  { cLo: 9.1, cHi: 35.4, iLo: 51, iHi: 100, cat: "Moderate", color: "#ffff00" },
+  { cLo: 35.5, cHi: 55.4, iLo: 101, iHi: 150, cat: "Unhealthy for sensitive groups", color: "#ff7e00" },
+  { cLo: 55.5, cHi: 125.4, iLo: 151, iHi: 200, cat: "Unhealthy", color: "#ff0000" },
+  { cLo: 125.5, cHi: 225.4, iLo: 201, iHi: 300, cat: "Very unhealthy", color: "#8f3f97" },
+  { cLo: 225.5, cHi: 325.4, iLo: 301, iHi: 500, cat: "Hazardous", color: "#7e0023" },
+];
+
+function aqi(pm25) {
+  const c = Math.floor(pm25 * 10) / 10;
+  for (const b of AQI_BREAKPOINTS) {
+    if (c <= b.cHi) {
+      return { value: Math.round((b.iHi - b.iLo) / (b.cHi - b.cLo) * (Math.max(c, b.cLo) - b.cLo) + b.iLo), ...b };
+    }
+  }
+  const last = AQI_BREAKPOINTS[AQI_BREAKPOINTS.length - 1];
+  return { value: 500, ...last };
+}
+
+const RANGES = { "1h": 3600e3, "6h": 6 * 3600e3, "24h": 24 * 3600e3 };
+let range = "6h";
+try { range = localStorage.getItem("range") || range; } catch (e) {}
+if (!RANGES[range]) range = "6h";
+
+let points = [];
+
+function cssVar(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function fmtTime(d, withSeconds) {
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: withSeconds ? "2-digit" : undefined });
+}
+
+function fmtNum(v) {
+  if (v >= 100) return Math.round(v).toLocaleString();
+  return v.toFixed(1);
+}
+
+function niceStep(span, target) {
+  const raw = span / target;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const n = raw / mag;
+  return (n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10) * mag;
+}
+
+function timeTicks(t0, t1, maxTicks) {
+  const steps = [5, 10, 15, 30, 60, 120, 180, 240, 360, 720].map(m => m * 60e3);
+  const step = steps.find(s => (t1 - t0) / s <= maxTicks) || steps[steps.length - 1];
+  const offset = new Date().getTimezoneOffset() * 60e3;
+  const ticks = [];
+  for (let t = Math.ceil((t0 - offset) / step) * step + offset; t <= t1; t += step) ticks.push(t);
+  return ticks;
+}
+
+const SVGNS = "http://www.w3.org/2000/svg";
+function el(name, attrs, parent) {
+  const e = document.createElementNS(SVGNS, name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+function renderLegend(container, series) {
+  container.innerHTML = "";
+  for (const s of series) {
+    const span = document.createElement("span");
+    const sw = document.createElement("i");
+    sw.style.background = `var(${s.color})`;
+    span.append(sw, s.label);
+    container.appendChild(span);
+  }
+}
+
+function renderChart(container, data, series, opts) {
+  const card = container.closest(".card");
+  const tooltip = card.querySelector(".tooltip");
+  container.innerHTML = "";
+
+  if (data.length === 0) {
+    container.innerHTML = '<div class="empty">No data yet</div>';
+    return;
+  }
+
+  const width = container.clientWidth;
+  const height = width < 500 ? 200 : 260;
+  const directLabels = series.length <= 4;
+  const m = { top: 8, right: directLabels ? 52 : 12, bottom: 22, left: 44 };
+  const iw = width - m.left - m.right;
+  const ih = height - m.top - m.bottom;
+
+  const t1 = Date.now();
+  const t0 = t1 - RANGES[range];
+  const x = t => m.left + (t - t0) / (t1 - t0) * iw;
+
+  let maxV = 0;
+  for (const p of data) for (const s of series) maxV = Math.max(maxV, p[s.key]);
+
+  let y, yTicks;
+  if (opts.log) {
+    const top = Math.pow(10, Math.max(1, Math.ceil(Math.log10(maxV + 1))));
+    const tv = v => Math.log10(v + 1);
+    y = v => m.top + ih - tv(v) / tv(top) * ih;
+    yTicks = [0];
+    for (let v = 1; v <= top; v *= 10) yTicks.push(v);
+  } else {
+    const step = niceStep(Math.max(maxV, 5), 4);
+    const top = Math.max(step, Math.ceil(maxV / step) * step);
+    y = v => m.top + ih - v / top * ih;
+    yTicks = [];
+    for (let v = 0; v <= top + 1e-9; v += step) yTicks.push(v);
+  }
+
+  const svg = el("svg", { viewBox: `0 0 ${width} ${height}`, height, role: "img", "aria-label": card.querySelector("h2").textContent });
+  container.appendChild(svg);
+
+  for (const v of yTicks) {
+    el("line", { x1: m.left, x2: m.left + iw, y1: y(v), y2: y(v), stroke: v === 0 ? cssVar("--axis") : cssVar("--grid"), "stroke-width": 1 }, svg);
+    el("text", { x: m.left - 6, y: y(v) + 4, "text-anchor": "end" }, svg).textContent = v >= 1000 ? (v / 1000) + "k" : v;
+  }
+  for (const t of timeTicks(t0, t1, Math.max(2, Math.floor(iw / 90)))) {
+    el("text", { x: x(t), y: height - 4, "text-anchor": "middle" }, svg).textContent = fmtTime(new Date(t));
+  }
+
+  const gapMs = 3 * 60e3;
+  for (const s of series) {
+    let d = "";
+    let prev = null;
+    for (const p of data) {
+      d += (prev === null || p.ts - prev > gapMs ? "M" : "L") + x(p.ts).toFixed(1) + "," + y(p[s.key]).toFixed(1);
+      prev = p.ts;
+    }
+    el("path", { d, fill: "none", stroke: `var(${s.color})`, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+  }
+
+  if (directLabels) {
+    const last = data[data.length - 1];
+    const placed = series.map(s => ({ s, y: y(last[s.key]) })).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < placed.length; i++) placed[i].y = Math.max(placed[i].y, placed[i - 1].y + 13);
+    for (const { s, y: ly } of placed) {
+      el("text", { x: x(last.ts) + 6, y: ly + 4, style: `fill: var(--ink-2)` }, svg).textContent = s.label;
+    }
+  }
+
+  const hover = el("g", { style: "display:none" }, svg);
+  const cross = el("line", { y1: m.top, y2: m.top + ih, stroke: cssVar("--axis"), "stroke-width": 1 }, hover);
+  const dots = series.map(s => el("circle", { r: 4, fill: `var(${s.color})`, stroke: cssVar("--surface"), "stroke-width": 2 }, hover));
+
+  const hit = el("rect", { x: m.left, y: m.top, width: iw, height: ih, fill: "transparent" }, svg);
+  const move = ev => {
+    const rect = svg.getBoundingClientRect();
+    const px = (ev.clientX - rect.left) * (width / rect.width);
+    const t = t0 + (px - m.left) / iw * (t1 - t0);
+    let best = data[0];
+    for (const p of data) if (Math.abs(p.ts - t) < Math.abs(best.ts - t)) best = p;
+    const cx = x(best.ts);
+    cross.setAttribute("x1", cx);
+    cross.setAttribute("x2", cx);
+    series.forEach((s, i) => {
+      dots[i].setAttribute("cx", cx);
+      dots[i].setAttribute("cy", y(best[s.key]));
+    });
+    hover.style.display = "";
+
+    tooltip.innerHTML = `<div class="t">${fmtTime(new Date(best.ts))}</div>` + series.map(s =>
+      `<div class="row"><span class="swatch" style="background:var(${s.color})"></span>${s.label}<b>${fmtNum(best[s.key])}</b></div>`
+    ).join("");
+    tooltip.style.display = "block";
+    const cardRect = card.getBoundingClientRect();
+    const tx = ev.clientX - cardRect.left;
+    const left = tx + 16 + tooltip.offsetWidth > cardRect.width ? tx - 16 - tooltip.offsetWidth : tx + 16;
+    tooltip.style.left = left + "px";
+    tooltip.style.top = (ev.clientY - cardRect.top - tooltip.offsetHeight / 2) + "px";
+  };
+  const leave = () => {
+    hover.style.display = "none";
+    tooltip.style.display = "none";
+  };
+  hit.addEventListener("pointermove", move);
+  hit.addEventListener("pointerdown", move);
+  hit.addEventListener("pointerleave", leave);
+}
+
+function renderTable() {
+  const cols = [...PM_SERIES, ...COUNT_SERIES];
+  const rows = points.slice(-60).reverse();
+  document.getElementById("table").innerHTML =
+    "<thead><tr><th>Time</th>" + cols.map(c => `<th>${c.label}</th>`).join("") + "</tr></thead><tbody>" +
+    rows.map(p => `<tr><td>${fmtTime(new Date(p.ts))}</td>` + cols.map(c => `<td>${fmtNum(p[c.key])}</td>`).join("") + "</tr>").join("") +
+    "</tbody>";
+}
+
+function renderAll() {
+  renderChart(document.getElementById("pm-chart"), points, PM_SERIES, {});
+  renderChart(document.getElementById("count-chart"), points, COUNT_SERIES, { log: true });
+  renderTable();
+
+  const recent = points.filter(p => p.ts >= Date.now() - 10 * 60e3);
+  if (recent.length > 0) {
+    const avg = recent.reduce((a, p) => a + p.pm2_5, 0) / recent.length;
+    const a = aqi(avg);
+    document.getElementById("aqi").textContent = a.value;
+    document.getElementById("aqi-cat").textContent = a.cat;
+    document.getElementById("aqi-swatch").style.background = a.color;
+  }
+}
+
+async function loadHistory() {
+  try {
+    const resp = await fetch("api/history?window=" + range);
+    const data = await resp.json();
+    points = (data || []).map(p => ({ ...p, ts: Date.parse(p.t) }));
+    renderAll();
+  } catch (e) {
+    console.error("history", e);
+  }
+}
+
+async function loadCurrent() {
+  try {
+    const resp = await fetch("api/current");
+    const r = await resp.json();
+    if (!r) return;
+    document.getElementById("pm25").textContent = r.pm2_5_atm;
+    document.getElementById("pm10").textContent = r.pm10_atm;
+    document.getElementById("pm1").textContent = r.pm1_0_atm;
+    document.getElementById("updated").textContent = "Updated " + fmtTime(new Date(r.time), true);
+  } catch (e) {
+    console.error("current", e);
+  }
+}
+
+function setRange(r) {
+  range = r;
+  try { localStorage.setItem("range", r); } catch (e) {}
+  for (const b of document.querySelectorAll(".ranges button")) {
+    b.setAttribute("aria-pressed", b.dataset.range === r ? "true" : "false");
+  }
+  loadHistory();
+}
+
+for (const b of document.querySelectorAll(".ranges button")) {
+  b.addEventListener("click", () => setRange(b.dataset.range));
+}
+
+renderLegend(document.getElementById("pm-legend"), PM_SERIES);
+renderLegend(document.getElementById("count-legend"), COUNT_SERIES);
+
+let resizeTimer;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(renderAll, 150);
+});
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", renderAll);
+
+setRange(range);
+loadCurrent();
+setInterval(loadCurrent, 5000);
+setInterval(loadHistory, 30000);
+</script>
+</body>
+</html>
